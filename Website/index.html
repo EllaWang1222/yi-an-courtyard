@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eee8da">
+  <link rel="icon" href="data:,">
+  <title>易安小院 · 漱玉词</title>
+<link rel="stylesheet" href="./dist/courtyard.css">
+</head>
+<body>
+  <section id="cover" aria-label="易安小院开场">
+    <img class="vista" src="./dist/cover.png" alt="" fetchpriority="high">
+    <div class="leaf">
+      <div class="preface">
+        <div class="edition">《漱玉词》重集</div>
+        <h1>易安<br>小院</h1>
+        <div class="english" lang="en">Yi’an Courtyard · Reassembling the Shuyu Lyrics</div>
+        <div class="ornament" aria-hidden="true">❖</div>
+        <p>一庭芳景藏词意，半卷清词待君寻。<br>循着花影水声，探访易安旧境，于草木山水间拾取词中意象，重温《漱玉词》的婉约风华。</p>
+        <button id="enter" disabled>入园寻词</button>
+        <section id="loading" role="status"><progress id="progress"></progress><small id="load-copy">正在载入庭院</small><button id="retry-load" hidden>重新载入</button></section>
+      </div>
+      <footer>
+        <div class="keymap">
+          <span><kbd>W / ↑</kbd>前进</span><span><kbd>S / ↓</kbd>后退</span><span><kbd>A / ←</kbd>左移</span><span><kbd>D / →</kbd>右移</span>
+          <span><kbd>E</kbd>观测天象</span><span><kbd>Esc</kbd>关闭弹窗</span><span>拖动转向 · 点击物品 · 滚轮缩放俯览</span>
+        </div>
+        <small>注：本场景根据《漱玉词》意象构建，而非历史上李清照的真实旧居</small>
+      </footer>
+    </div>
+  </section>
+  <main id="experience" inert>
+    <div id="stage" aria-label="易安小院三维场景" tabindex="0"></div>
+    <header class="bar">
+      <div class="brand"><span class="seal" aria-hidden="true">易安</span><div><h1>易安小院</h1><p>《漱玉词》重集</p></div></div>
+      <nav aria-label="漫游方式">
+        <button id="hint-budget" aria-live="polite">提示剩余：<br>2 次</button>
+        <button id="orbit" aria-pressed="true">俯览</button>
+        <button id="walk" aria-pressed="false">步行</button>
+        <button id="time" aria-pressed="false">入夜</button>
+        <button id="restart">重新游览</button>
+      </nav>
+    </header>
+    <div id="sidebar">
+      <aside id="guide" aria-label="庭院导览">
+        <div class="guide-header"><label for="room">庭院导览</label><button id="guide-toggle" aria-controls="guide-body" aria-expanded="true" aria-label="收起庭院导览">⌃</button></div>
+        <div id="guide-body"><select id="room"><option value="">全院</option></select><div id="tasks"></div></div>
+      </aside>
+      <button id="poetry-progress" type="button"><span>漱玉词收集进度</span><strong id="poetry-count">0 / 56</strong></button>
+    </div>
+    <section id="approach" aria-label="当前场景互动" aria-live="polite" hidden></section>
+    <section id="deck-tools" hidden>
+      <button id="weather" hidden>切换观测环境</button>
+      <button id="aim-help" hidden>回到观景位</button>
+      <button id="capture" hidden>观测 · E</button>
+    </section>
+    <div id="target-guide" hidden></div>
+    <div id="viewfinder" hidden aria-hidden="true"></div>
+
+    <p id="hint" role="status">拖动旋转 · 滚轮缩放 · 点击物品</p>
+    <div id="joystick" hidden role="group" aria-label="步行摇杆，上下前进后退，左右转向">
+      <span class="stick-mark mark-top">↑</span><span class="stick-mark mark-left">‹</span><span class="stick-mark mark-right">›</span><span class="stick-mark mark-bottom">↓</span>
+      <span id="joystick-thumb"></span>
+    </div>
+    <section id="toast" role="status" hidden></section>
+    <section id="graphics" role="status" hidden><span id="graphics-message"></span><button id="retry-graphics">重载画面</button></section>
+    <dialog id="panel" aria-labelledby="panel-title">
+      <header><h2 id="panel-title"></h2><div class="panel-actions"><button id="restart-dialog">重新游览</button><button id="close" aria-label="关闭">×</button></div></header>
+      <div id="panel-body"></div>
+    </dialog>
+    <dialog id="finale" aria-labelledby="finale-title" aria-describedby="finale-copy">
+      <h2 id="finale-title">词韵已全 · 漱玉成章</h2>
+      <div class="ornament" aria-hidden="true">❖</div>
+      <div id="finale-copy">
+        <p>一路寻花问月，拾句寻词，至此，散落的诗意终得圆满。</p>
+        <p>恭喜你，已集齐《漱玉词》全部词作。愿此间风月与易安词心，长存于记忆之中。</p>
+      </div>
+      <form method="dialog"><button autofocus>继续游览</button></form>
+    </dialog>
+  </main>
+  <script defer src="./dist/courtyard.js"></script>
+</body>
+</html>
