@@ -102,8 +102,33 @@ try{
   await page.locator('#walk[aria-pressed=true]').waitFor()
   await page.locator('#orbit').click()
   await page.locator('#orbit[aria-pressed=true]').waitFor()
-  await page.locator('#poetry-progress').click()
-  assert.match(await page.locator('#panel').innerText(),/待解锁/)
+  const progress=page.locator('#poetry-progress')
+  // The scrollable sidebar can clip a button that still has a visible CSS box.
+  const progressState=()=>progress.evaluate(button=>{
+    const sidebar=button.closest('#sidebar')
+    const rect=button.getBoundingClientRect()
+    const style=getComputedStyle(button)
+    const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)
+    return {
+      box:rect.toJSON(),disabled:button.disabled,display:style.display,
+      visibility:style.visibility,opacity:style.opacity,pointerEvents:style.pointerEvents,
+      scrollTop:sidebar.scrollTop,clientHeight:sidebar.clientHeight,scrollHeight:sidebar.scrollHeight,
+      hit:hit?.id||hit?.tagName,centerOnButton:button.contains(hit)
+    }
+  })
+  const clickTimeout=90000
+  await progress.waitFor({state:'visible',timeout:clickTimeout})
+  console.log('Collection before scroll',await progressState())
+  await progress.evaluate(async button=>{
+    button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))
+  },undefined,{timeout:clickTimeout})
+  console.log('Collection after scroll',await progressState())
+  // Keep Playwright's stability, enabled and pointer hit checks on slow CI renderers.
+  await progress.click({timeout:clickTimeout})
+  const panel=page.locator('#panel')
+  await panel.waitFor({state:'visible'})
+  assert.match(await panel.innerText(),/待解锁/)
   await page.locator('#close').click()
   await page.getByRole('button',{name:'望月寻景',exact:true}).click()
   await page.locator('#approach').getByRole('button',{name:'开始',exact:true}).click()
