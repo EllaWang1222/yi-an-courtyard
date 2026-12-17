@@ -1,0 +1,22 @@
+{
+  "bytes": 243245612,
+  "node_count": 7917,
+  "identified_nodes": 7917,
+  "mesh_count": 2011,
+  "material_count": 117,
+  "image_count": 1,
+  "images": [
+    "Misty_Inlet"
+  ],
+  "visible_mesh_triangles": 38977966,
+  "missing_ids": [],
+  "unbound_interactions": [],
+  "position_deltas": [],
+  "triangle_changes": [],
+  "visible_world_matrix_deltas": [],
+  "extensions_used": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_emissive_strength",
+    "KHR_lights_punctual"
+  ]
+}

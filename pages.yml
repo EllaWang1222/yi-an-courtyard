@@ -1,0 +1,74 @@
+name: YiAn HD Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MODEL_TAG: model-v1.0.0
+      MODEL_FILE: yi_an_courtyard_hd.glb.gz
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require a pinned Release and download the HD model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODEL_TAG" == SET_RELEASE_TAG || ! "$MODEL_TAG" =~ ^model-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Publish the model Release and set MODEL_TAG to its exact version."
+            exit 1
+          fi
+          mkdir -p Exports
+          gh release download "$MODEL_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$MODEL_FILE" --dir Exports
+          test -s "Exports/$MODEL_FILE"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: Website/package-lock.json
+      - name: Verify GZIP and GLB before installing dependencies
+        run: node Website/tools/verify-hd-model.mjs
+      - name: Build HD site and verify all chunks
+        working-directory: Website
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build -- --mode pages
+          node tools/verify-dist.mjs
+          git diff --exit-code -- index.html src public package.json package-lock.json ../asset_data
+      - name: Test the Pages path in Chromium
+        working-directory: Website
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          node tests/pages-regression.mjs pages
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: Website/dist
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

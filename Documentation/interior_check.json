@@ -1,0 +1,41 @@
+{
+  "original": 2722,
+  "final": 3291,
+  "changed": [],
+  "camera": [
+    "Camera_01_Overview_Revised",
+    "Camera_01_Overview_Revised"
+  ],
+  "rooms": {
+    "Wine_Tea_Room": {
+      "triangles": 162720,
+      "invalid": [],
+      "wrong_target": [],
+      "architecture_contacts": []
+    },
+    "Study_Room": {
+      "triangles": 97144,
+      "invalid": [],
+      "wrong_target": [],
+      "architecture_contacts": []
+    },
+    "Bedroom": {
+      "triangles": 149496,
+      "invalid": [],
+      "wrong_target": [],
+      "architecture_contacts": []
+    },
+    "Music_Collection_Room": {
+      "triangles": 105922,
+      "invalid": [],
+      "wrong_target": [],
+      "architecture_contacts": []
+    },
+    "Poetry_Pavilion": {
+      "triangles": 59544,
+      "invalid": [],
+      "wrong_target": [],
+      "architecture_contacts": []
+    }
+  }
+}

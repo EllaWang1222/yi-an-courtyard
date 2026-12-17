@@ -1,0 +1,80 @@
+{
+  "walkable_connected": 56337,
+  "blocked_cells": 29914,
+  "rooms_with_safe_spawn": 9,
+  "reachable_rooms": [
+    "central_waterside_pavilion_01",
+    "corridor_01",
+    "front_center_wine_tea_room_01",
+    "front_right_study_room_01",
+    "observation_deck_01",
+    "rear_center_boudoir_01",
+    "rear_left_gazebo_01",
+    "rear_right_music_collection_room_01",
+    "waterside_bridge_01"
+  ],
+  "gates": [
+    {
+      "asset_id": "moon_gate_01",
+      "center": [
+        -4.12,
+        1.12
+      ],
+      "axis": [
+        0,
+        1
+      ],
+      "central_route": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "asset_id": "moon_gate_02",
+      "center": [
+        12.82,
+        1.12
+      ],
+      "axis": [
+        0,
+        1
+      ],
+      "central_route": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "asset_id": "moon_gate_03",
+      "center": [
+        -7.68,
+        8.54
+      ],
+      "axis": [
+        1,
+        0
+      ],
+      "central_route": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "collision_meshes": 187,
+  "furniture_colliders": 49
+}

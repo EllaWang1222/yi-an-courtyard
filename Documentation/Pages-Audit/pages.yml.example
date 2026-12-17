@@ -1,0 +1,80 @@
+name: YiAn HD Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      MODEL_TAG: model-v1.0.0
+      MODEL_FILE: yi_an_courtyard_hd.glb.gz
+      GZ_SHA256: ff3fb473fcb8ade6f30aa4819460e016515874b5b5b0026f41f767f740d9e66a
+      GLB_SHA256: 29dfb4f40368db1f51d783e0a9e1d488b5e27e5942056e656bf31d471a031976
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: Website/package-lock.json
+      - name: Download pinned model and verify compressed bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p Exports
+          gh release download "$MODEL_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$MODEL_FILE" --dir Exports
+          printf '%s  %s\n' "$GZ_SHA256" "Exports/$MODEL_FILE" | sha256sum -c -
+      - name: Build and verify deployed chunks
+        working-directory: Website
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import {createHash} from 'node:crypto'
+          import {strict as assert} from 'node:assert'
+          const read = (file, prefix) => {
+            const text=fs.readFileSync('dist/scene/'+file,'utf8').trim()
+            assert(text.startsWith(prefix) && text.endsWith(';'))
+            return JSON.parse(text.slice(prefix.length,-1))
+          }
+          const {parts,bytes}=read('archive.js','window.courtyardArchive=')
+          assert(Number.isSafeInteger(parts) && parts>0 && parts<1000)
+          const hash=createHash('sha256')
+          for(let i=0;i<parts;i++)hash.update(Buffer.from(read('hd-'+i+'.js','window.courtyardChunk='),'base64'))
+          assert.equal(hash.digest('hex'),process.env.GZ_SHA256)
+          const gz=fs.readFileSync('../Exports/'+process.env.MODEL_FILE)
+          assert.equal(bytes,gz.readUInt32LE(gz.length-4))
+          console.log({parts,bytes})
+          NODE
+          du -sh dist
+          test "$(du -sb dist | cut -f1)" -lt 1000000000
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: Website/dist
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
