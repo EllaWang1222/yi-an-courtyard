@@ -25,7 +25,7 @@ await page.goto('http://127.0.0.1:5199/')
 await page.locator('#stage[data-loaded=true]').waitFor({timeout:240000})
 
 await page.locator('#enter').click()
-await page.locator('#cover').waitFor({state:'hidden'})
+await (await import('./enter-yard.mjs')).enterYard(page)
 await page.evaluate(()=>{
  const g=window.testGarden
  g.visit('rear_center_boudoir_01')

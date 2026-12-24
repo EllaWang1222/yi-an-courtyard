@@ -98,7 +98,7 @@ try{
     }
   }
   await page.locator('#enter').click()
-  await page.locator('#cover').waitFor({state:'hidden'})
+  await (await import('./enter-yard.mjs')).enterYard(page)
   await page.locator('#walk[aria-pressed=true]').waitFor()
   await page.locator('#orbit').click()
   await page.locator('#orbit[aria-pressed=true]').waitFor()

@@ -52,7 +52,7 @@ try {
   await page.goto(url,{waitUntil:'domcontentloaded'})
   await page.locator('#stage[data-loaded=true]').waitFor({timeout:240000})
   await page.locator('#enter').click()
-  await page.locator('#cover').waitFor({state:'hidden'})
+  await (await import('./enter-yard.mjs')).enterYard(page)
   await page.locator('#walk[aria-pressed=true]').waitFor()
   await page.locator('#orbit').click()
   checks.startupMs=Math.round(performance.now()-start)

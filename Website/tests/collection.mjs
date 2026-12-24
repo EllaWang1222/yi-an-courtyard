@@ -53,7 +53,7 @@ try{
  await page.goto(pathToFileURL(resolve('index.html')).href)
  await page.locator('#stage[data-loaded=true]').waitFor({timeout:180000})
  await page.locator('#enter').click()
- await page.locator('#cover').waitFor({state:'hidden'})
+ await (await import('./enter-yard.mjs')).enterYard(page)
  await page.locator('#walk[aria-pressed=true]').waitFor()
  await page.locator('#finale[open]').waitFor()
  assert.equal(await page.locator('#finale-title').innerText(),'词韵已全 · 漱玉成章')

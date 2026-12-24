@@ -26,6 +26,7 @@ await page.locator('#stage[data-loaded=true]').waitFor({timeout:240000})
 await page.locator('.vista').evaluate(img=>img.decode())
 await page.screenshot({path:'../Renders/Web/cover-test.png'})
 await page.locator('#enter').click()
+await (await import('./enter-yard.mjs')).enterYard(page)
 await page.waitForTimeout(1800)
 assert.equal(await page.locator('#walk').getAttribute('aria-pressed'),'true')
 await page.evaluate(()=>{

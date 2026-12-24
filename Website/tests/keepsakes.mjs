@@ -25,7 +25,7 @@ await page.goto('http://127.0.0.1:5195/')
 await page.locator('#stage[data-loaded=true]').waitFor({timeout:240000})
 
 await page.locator('#enter').click()
-await page.locator('#cover').waitFor({state:'hidden'})
+await (await import('./enter-yard.mjs')).enterYard(page)
 for(const [name,pose] of [
   ['silk',[11.49,1.49,-12.29,11.16,1.086,-12.84]],
   ['rubbing',[13.87,1.16,-5.007,14.52,1.14,-5.007]]
