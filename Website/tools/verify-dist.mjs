@@ -1,6 +1,7 @@
 import {readFileSync,readdirSync,statSync} from 'node:fs'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {verify,expected} from './verify-hd-model.mjs'
 
 const root=resolve(import.meta.dirname,'../dist')
@@ -10,7 +11,10 @@ function assignment(file,key){
   assert.ok(text.startsWith(prefix)&&text.endsWith(';'),file)
   return JSON.parse(text.slice(prefix.length,-1))
 }
-const {parts,bytes}=assignment('scene/archive.js','courtyardArchive')
+const {parts,bytes,compressed,chunkSize,hashes:partHashes}=assignment('scene/archive.js','courtyardArchive')
+assert.equal(compressed,expected.compressed)
+assert.equal(chunkSize,expected.chunk)
+assert.equal(partHashes.length,parts)
 assert.equal(bytes,expected.bytes)
 assert.equal(parts,Math.ceil(expected.compressed/expected.chunk))
 const chunks=Array.from({length:parts},(_,i)=>'scene/hd-'+i+'.js')
@@ -18,6 +22,7 @@ function* decoded(){
   for(const [i,path] of chunks.entries()){
     const text=assignment(path,'courtyardChunk')
     const block=Buffer.from(text,'base64')
+    assert.equal(createHash('sha256').update(block).digest('hex'),partHashes[i],path)
     assert.equal(block.length,Math.min(expected.chunk,expected.compressed-i*expected.chunk))
     assert.ok(block.toString('base64')===text,path)
     yield block
