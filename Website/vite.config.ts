@@ -2,6 +2,7 @@ import { createReadStream, existsSync, statSync, copyFileSync, mkdirSync, readFi
 import { resolve, dirname } from 'node:path'
 import { defineConfig } from 'vite'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const root=import.meta.dirname
 const template=resolve(root,'src/page.html')
@@ -72,11 +73,15 @@ export default defineConfig(({mode})=>({
       mkdirSync(scene,{recursive:true})
       const chunkSize=6*1024*1024
       const parts=Math.ceil(bytes.length/chunkSize)
+      const hashes:string[]=[]
       for(let i=0;i<parts;i++){
-        const chunk=bytes.subarray(i*chunkSize,(i+1)*chunkSize).toString('base64')
+        const block=bytes.subarray(i*chunkSize,(i+1)*chunkSize)
+        hashes.push(createHash('sha256').update(block).digest('hex'))
+        const chunk=block.toString('base64')
         writeFileSync(resolve(scene,'hd-'+i+'.js'),'window.courtyardChunk="'+chunk+'";\n')
       }
-      writeFileSync(resolve(scene,'archive.js'),'window.courtyardArchive='+JSON.stringify({parts,bytes:size})+';\n')
+      const index={parts,bytes:size,compressed:bytes.length,chunkSize,hashes}
+      writeFileSync(resolve(scene,'archive.js'),'window.courtyardArchive='+JSON.stringify(index)+';\n')
       writeFileSync(resolve(dist,'index.html'),markup('./'))
       writeFileSync(resolve(dist,'.nojekyll'),'')
     },
