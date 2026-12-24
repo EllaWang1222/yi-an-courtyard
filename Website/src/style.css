@@ -252,7 +252,12 @@ dialog #toast { position:fixed; bottom:1rem; z-index:10; }
 #enter:enabled:hover,#enter:focus-visible {background:#42634e;outline-color:#fff4d5}
 #cover.requested .vista {transform:scale(1.06);transition:transform 4s ease-out}
 #cover.requested #enter {background:#42634e;cursor:wait}
-#loading:not([role="alert"]), #loading progress {display:none}
+#loading progress {display:block;width:min(100%,16rem);height:5px;margin:0 auto .4rem;appearance:none;border:0;background:#d7cbb6;border-radius:3px;overflow:hidden;accent-color:#355341}
+#loading progress::-webkit-progress-bar {background:#d7cbb6}
+#loading progress::-webkit-progress-value {background:#355341;transition:width .2s}
+#loading progress::-moz-progress-bar {background:#355341}
+#loading[role="status"] small {color:#304a38;font:14px/1.4 SimSun,serif;letter-spacing:.08em}
+#loading[role="alert"] {position:static;margin:1rem auto}
 #experience #approach {left:50%;translate:-50% 0}
 #experience.at-table #sidebar {max-height:max(6rem,calc(46dvh - 5rem))}
 #experience.arrival :is(.bar nav,#sidebar,#hint,#joystick,#approach,#toast) {display:none}

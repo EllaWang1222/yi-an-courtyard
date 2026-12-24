@@ -64,11 +64,29 @@ el('close').addEventListener('click',dismiss)
 
 const enter=el<HTMLButtonElement>('enter')
 const cover=el('cover')
-el('loading').hidden=true
+const loading=el('loading')
+const meter=loading.querySelector('progress')??document.createElement('progress')
+meter.max=1
+meter.setAttribute('aria-label','高清庭院读取进度')
+loading.prepend(meter)
+loading.hidden=true
+loading.setAttribute('role','status')
+let ratio=0
+function showProgress(value:number){
+  ratio=Math.min(1,value)
+  if(!cover.classList.contains('requested'))return
+  loading.hidden=false
+  meter.value=ratio
+  meter.hidden=ratio===1
+  enter.textContent=ratio===1?'庭院将启':'正在入园'
+  el('load-copy').textContent=ratio===1?'正在准备亭台花木…':'正在读取高清庭院 · '+Math.floor(ratio*100)+'%'
+}
 enter.disabled=false
 const entryRequested=new Promise<void>(resolve=>{
   enter.addEventListener('click',()=>{
     cover.classList.add('requested')
+    enter.disabled=true
+    showProgress(ratio)
     resolve()
   },{once:true})
 })
@@ -1474,8 +1492,9 @@ async function start() {
     else if(nearDesk())weatherPanel()
   })
 
-  const stats = await garden.load(()=>{})
+  const stats = await garden.load(showProgress)
   entryRequested.then(()=>{
+    loading.hidden=true
     el('experience').inert=false
     beginVisit()
     cover.inert=true
@@ -1493,6 +1512,7 @@ async function start() {
 
 for(const id of ['retry-load','retry-graphics'])el(id).addEventListener('click',()=>location.reload())
 start().catch(error=>{
+  meter.hidden=true
   el('loading').hidden=false
   enter.hidden=true
   el('load-copy').textContent = '庭院载入失败。'+String(error instanceof Error ? error.message : error)
