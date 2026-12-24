@@ -83,7 +83,11 @@ try{
   else{
     for(const file of ['courtyard.js','courtyard.css','cover.png'])once(file)
     const scene=requests.filter(p=>p.includes('/scene/')).map(p=>p.split('/').pop())
-    assert.deepEqual(scene,['archive.js',...Array.from({length:Math.ceil(expected.compressed/expected.chunk)},(_,i)=>'hd-'+i+'.js')])
+    assert.equal(scene.shift(),'archive.js')
+    const parts=Array.from({length:Math.ceil(expected.compressed/expected.chunk)},(_,i)=>'hd-'+i+'.js')
+    // Concurrent cache lookups may reorder requests. Check every part once;
+    // the GLB digest above verifies the actual order of reconstructed bytes.
+    assert.deepEqual(mode==='pages'?scene.sort():scene,mode==='pages'?parts.sort():parts)
   }
   if(mode==='offline')once('offline-data.js')
   else{
