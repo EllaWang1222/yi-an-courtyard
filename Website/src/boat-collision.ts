@@ -1,6 +1,8 @@
 import { Mesh, Vector2, Vector3, Material } from 'three'
 
 const resolution=.09
+const lotusStandOff=3.5
+export const lotusReach=3.85
 const key=(x:number,z:number)=>x*4096+z
 const cross=(a:Vector2,b:Vector2,c:Vector2)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
 
@@ -117,6 +119,58 @@ export class BoatCollision {
       const px=x+p.x,pz=z+p.y
       return water(px,pz)&&!this.obstacles.has(key(Math.round(px/resolution),Math.round(pz/resolution)))
     })
+  }
+
+  // The hull translates without rotating. Cache safe centres for this pond,
+  // lining up one column with the narrow channel beside the pavilion.
+  private readonly navigable=new Map<number,boolean>()
+  route(start:Vector2,target:Vector2,lotus:boolean,clear:(x:number,z:number)=>boolean){
+    const step=.23
+    const score=(p:Vector2)=>Math.abs(p.distanceTo(target)-(lotus?lotusStandOff:0))
+    const free=(a:Vector2,b:Vector2)=>{
+      const count=Math.ceil(a.distanceTo(b)/.035)
+      for(let i=1;i<=count;i++){
+        if(!clear(a.x+(b.x-a.x)*i/count,a.y+(b.y-a.y)*i/count))return false
+      }
+      return true
+    }
+    const distance=start.distanceTo(target)
+    if(lotus && score(start)<.14)return [start]
+    const goal=lotus?target.clone().lerp(start,lotusStandOff/(distance||1)):target
+    if(lotus && !distance)goal.x+=lotusStandOff
+    if(free(start,goal))return [start,goal]
+
+    type Waypoint={p:Vector2;parent?:Waypoint}
+    const queue:Waypoint[]=[{p:start}]
+    const seen=new Set<number>()
+    let best=queue[0],error=score(start)
+    for(let i=0;i<queue.length&&error>.14;i++){
+      const current=queue[i]
+      const col=Math.round((current.p.x+21.56)/step),row=Math.round(current.p.y/step)
+      for(let x=col-1;x<=col+1;x++)for(let z=row-1;z<=row+1;z++){
+        const k=key(x,z)
+        if(seen.has(k)||this.navigable.get(k)===false)continue
+        const p=new Vector2(x*step-21.56,z*step)
+        if(!this.navigable.has(k))this.navigable.set(k,clear(p.x,p.y))
+        if(!this.navigable.get(k))continue
+        if(i===0&&!free(start,p))continue
+        seen.add(k)
+        const next={p,parent:current}
+        queue.push(next)
+        const cost=score(p)
+        if(cost<error){best=next;error=cost}
+      }
+    }
+    if(lotus?error>=lotusReach-lotusStandOff:error>3)return []
+    const path=[best.p]
+    while(best.parent){
+      let next:Waypoint=best.parent
+      if(!free(best.p,next.p))return []
+      while(next.parent&&free(best.p,next.parent.p))next=next.parent
+      path.push(next.p)
+      best=next
+    }
+    return path.reverse()
   }
 
   nearest(x:number,z:number,available:(x:number,z:number)=>boolean){

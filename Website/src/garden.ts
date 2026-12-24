@@ -9,7 +9,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { BoatCollision } from './boat-collision'
+import { BoatCollision, lotusReach } from './boat-collision'
 import { leafBlade } from './lotus-portrait'
 import { vanityModel } from './vanity-models'
 import { Footing } from './navigation'
@@ -30,7 +30,38 @@ const MAX_PITCH = Math.PI*.45
 const startView = new T.Vector3(26,35,47)
 const startTarget = new T.Vector3(-1,.8,-1)
 
+// Blender coordinates: stand in a clear aisle and look across the room.
+const arrivals:Record<string,[Vec,Vec]>={
+  rear_center_boudoir_01:[[6.42,11.83,.451],[3.65,14.35,1.56]],
+  front_right_study_room_01:[[14.35,-10.25,.371],[15.1,-6,1.43]],
+  front_center_wine_tea_room_01:[[4.5,-4.68,.521],[4.5,-2.3,1.54]],
+  rear_right_music_collection_room_01:[[14.55,4.85,.381],[15.2,9,1.48]],
+  rear_left_gazebo_01:[[-4.42,3.95,.441],[14.8,7.55,1.13]],
+  corridor_01:[[-5.73,-12.75,.331],[-5.73,-5,1.42]],
+  central_waterside_pavilion_01:[[-17.05,4.38,.471],[-20,1,1.28]],
+  waterside_bridge_01:[[-11.615,4.92,.747],[-17.86,3.33,1.55]],
+  observation_deck_01:[[-3.45,11.65,1.961],[-5.25,15.2,3.16]]
+}
+
+// Approach the doorway from the courtyard, or follow the deck for open structures.
+const entrances:Record<string,Vec>={
+  rear_center_boudoir_01:[6.44,9.15,.04],
+  front_right_study_room_01:[10.9,-7.42,.04],
+  front_center_wine_tea_room_01:[4.5,-7.2,.04],
+  rear_right_music_collection_room_01:[11.45,7.68,.04],
+  rear_left_gazebo_01:[-1.3,3.92,.04],
+  corridor_01:[-5.73,-9,.331],
+  central_waterside_pavilion_01:[-14.8,3.33,.5],
+  waterside_bridge_01:[-15.6,3.33,.5],
+  observation_deck_01:[-4.6,9.2,1]
+}
+
 export class Garden {
+  onTravel=()=>{}
+  onSailBlocked=()=>{}
+  onOverview=()=>{}
+  private destinations:T.Mesh[]=[]
+  private tap?:{x:number;y:number;timer:number}
   readonly scene = new T.Scene()
   readonly props=new FlowerProps(this.scene,()=>this.invalidate())
   readonly orbitCamera = new T.PerspectiveCamera(43,1,.13,180)
@@ -85,11 +116,12 @@ export class Garden {
   onRoom: (room: string) => void = () => {}
   onGraphics: (message: string) => void = () => {}
 
-  get camera() { return this.walking ? this.walkCamera : this.orbitCamera }
+  private approachCamera?:T.PerspectiveCamera
+  get camera() { return this.approachCamera??(this.walking ? this.walkCamera : this.orbitCamera) }
   get isWalking() { return this.walking }
 
   constructor(private readonly stage: HTMLElement, private readonly locations: Locations, items: Item[]) {
-    this.footing = new Footing(locations.navigation)
+    this.footing = new Footing(locations.navigation,locations.rooms)
     this.items = new Map(items.map(item => [item.asset_id,item]))
     this.renderer = new T.WebGLRenderer({antialias:true, powerPreference:'high-performance'})
     this.renderer.outputColorSpace = T.SRGBColorSpace
@@ -112,6 +144,7 @@ export class Garden {
 
     surface.addEventListener('pointerdown', event=>{
       if (event.button!==0) return
+      if(this.travelling||this.approachCamera)this.cancelAnimation()
       this.pointer={id:event.pointerId,x:event.clientX,y:event.clientY,distance:0}
       if (this.walking) surface.setPointerCapture(event.pointerId)
       this.slide=null
@@ -133,14 +166,14 @@ export class Garden {
     surface.addEventListener('pointerup',event=>{
       const p=this.pointer
       this.pointer=null
-      if (p?.id===event.pointerId && event.button===0 && p.distance<=8) this.pick(event.clientX,event.clientY)
+      if (p?.id===event.pointerId && event.button===0 && p.distance<=8) this.tapScene(event.clientX,event.clientY)
     })
     surface.addEventListener('pointercancel',()=>{this.pointer=null})
     surface.addEventListener('lostpointercapture',()=>{this.pointer=null})
     window.addEventListener('keydown', event=>{
       const control=(event.target as HTMLElement | null)?.closest('dialog,select,input,button')
       const key=event.key.toLowerCase()
-      if (!this.walking || !movementKeys.has(key) || control) return
+      if (this.stage.inert || !this.walking || !movementKeys.has(key) || control) return
       event.preventDefault()
       const idle=!this.keys.size && !this.stickX && !this.stickY
       if(idle)this.inputStarted=performance.now()
@@ -170,12 +203,22 @@ export class Garden {
     this.resize()
   }
 
+  private framing=0
+  // Shift the composition without pitching the camera down at low objects.
+  private setFraming(offset:number){
+    this.framing=offset
+    const w=Math.max(1,this.stage.clientWidth),h=Math.max(1,this.stage.clientHeight)
+    if(offset)this.walkCamera.setViewOffset(w,h,0,h*offset,w,h)
+    else this.walkCamera.clearViewOffset()
+  }
+
   private resize() {
     const width=Math.max(1,this.stage.clientWidth), height=Math.max(1,this.stage.clientHeight)
     this.renderer.setPixelRatio(devicePixelRatio || 1)
     this.renderer.setSize(width,height)
     this.orbitCamera.setViewOffset(width,height,width*.035,0,width,height)
     this.walkCamera.aspect=width/height
+    if(this.framing)this.setFraming(this.framing)
     this.walkCamera.updateProjectionMatrix()
     this.invalidate()
   }
@@ -311,6 +354,7 @@ export class Garden {
         if (!obj.geometry.boundingSphere)obj.geometry.computeBoundingSphere()
         this.hitTargets.push(obj)
       }
+      if(obj.parent?.userData.asset_id==='main_gate_01_open_timber_leaves_01')return
       if (owner && (owner==='boat_01' || owner==='swing_01') || Array.isArray(obj.material))return
       const movingTree=owner && this.items.get(owner)?.action==='shake_plant' ? owner : undefined
       staticMeshes.push({mesh:obj,movingTree})
@@ -350,6 +394,8 @@ export class Garden {
         }
       })
     }
+    this.destinations=[...new Set([...staticMeshes.map(entry=>entry.mesh),...this.hitTargets])]
+    this.prepareGate()
     this.treeDraws=batchMeshes(this.scene,staticMeshes).treeDraws
     const missing=[...this.items.keys()].filter(id=>!this.nodes.has(id))
     if(missing.length)throw new Error('网页模型缺少 '+missing.join('、'))
@@ -373,12 +419,267 @@ export class Garden {
     }
   }
 
-  private pick(x:number,y:number) {
+  private leaves:T.Group[]=[]
+  private prepareGate(){
+    // Each material in the export spans both doors. Keep the original
+    // vertices and UVs, partitioning only the triangle indices by hinge.
+    const gate=this.nodes.get('main_gate_01_open_timber_leaves_01')![0]
+    const parts=gate.children.filter((o):o is T.Mesh=>o instanceof T.Mesh)
+    for(const side of [-1,1]){
+      const hinge=new T.Group()
+      hinge.position.x=side*1.16
+      gate.add(hinge)
+      this.leaves.push(hinge)
+      for(const part of parts){
+        const geometry=part.geometry.clone()
+        const index=geometry.index!
+        const indices:number[]=[]
+        for(let i=0;i<index.count;i+=3){
+          if(geometry.attributes.position.getX(index.getX(i))*side>0)
+            indices.push(index.getX(i),index.getX(i+1),index.getX(i+2))
+        }
+        geometry.setIndex(indices)
+        const leaf=new T.Mesh(geometry,part.material)
+        leaf.position.x=-hinge.position.x
+        hinge.add(leaf)
+        this.destinations.push(leaf)
+        part.visible=false
+      }
+    }
+    this.swingGate(0)
+  }
+
+  private swingGate(open:number){
+    for(const hinge of this.leaves){
+      hinge.rotation.y=Math.sign(hinge.position.x)*1.38*(1-open)
+      hinge.scale.z=1+.13*(1-open)
+    }
+    this.invalidate()
+  }
+
+  private async transition(duration:number,step:(t:number)=>void){
+    const start=performance.now()
+    await new Promise<void>(resolve=>{
+      const tick=(time:number)=>{
+        const t=T.MathUtils.smoothstep(time-start,0,duration)
+        step(t)
+        this.invalidate()
+        if(t<1)requestAnimationFrame(tick)
+        else resolve()
+      }
+      requestAnimationFrame(tick)
+    })
+  }
+
+  private previewing=false
+  previewYard(){
+    this.previewing=true
+    this.controls.enablePan=false
+    this.controls.minDistance=30
+    this.slide=null
+    this.controls.target.copy(startTarget)
+    this.orbitCamera.position.copy(startView)
+    this.controls.update()
+    this.invalidate()
+  }
+
+  async approachGate(){
+    this.controls.enabled=false
+    this.previewing=false
+    this.controls.enablePan=true
+    this.controls.minDistance=1.3
+    this.slide=null
+    const camera=this.approachCamera=this.orbitCamera.clone()
+    const start=camera.position.clone(),rotation=camera.quaternion.clone()
+    const end=new T.Vector3(5.81,1.66,18.65)
+    // From behind the courtyard, arc around it before descending outside the gate.
+    const offset=start.clone().sub(startTarget)
+    const azimuth=Math.atan2(offset.x,offset.z)
+    if(Math.abs(azimuth)>.85){
+      const radius=Math.hypot(offset.x,offset.z)
+      await this.transition(550+Math.abs(azimuth)*300,t=>{
+        const angle=azimuth*(1-t),r=T.MathUtils.lerp(radius,36,t)
+        camera.position.set(startTarget.x+r*Math.sin(angle),T.MathUtils.lerp(start.y,24,t),startTarget.z+r*Math.cos(angle))
+        camera.lookAt(startTarget)
+      })
+      start.copy(camera.position)
+      rotation.copy(camera.quaternion)
+    }
+    camera.position.copy(end)
+    camera.lookAt(5.81,1.43,15.15)
+    const facing=camera.quaternion.clone()
+    camera.clearViewOffset()
+    await this.transition(1850,t=>{
+      camera.position.lerpVectors(start,end,t)
+      camera.quaternion.slerpQuaternions(rotation,facing,t)
+      camera.fov=T.MathUtils.lerp(43,59,t)
+      camera.updateProjectionMatrix()
+    })
+    this.approachCamera=undefined
+    this.setMode(true)
+    this.player.set(5.81,.02,18.65)
+    this.yaw=0
+    this.pitch=Math.atan2(-.23,3.5)
+    this.syncEye()
+  }
+
+  hitsGate(x:number,y:number){
+    this.ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,1-y/innerHeight*2),this.walkCamera)
+    return this.ray.intersectObjects(this.leaves,true).length>0
+  }
+
+  async openGate(){
+    await this.transition(1050,t=>this.swingGate(t))
+    const start=this.player.clone(),pitch=this.pitch
+    const end=point(this.locations.spawn)
+    await this.transition(1650,t=>{
+      this.player.lerpVectors(start,end,t)
+      this.pitch=pitch*(1-t)
+      this.syncEye()
+    })
+    this.updateRoom()
+  }
+
+  private tapScene(x:number,y:number){
+    if(this.rocking||this.previewing)return
+    const previous=this.tap
+    if(previous)clearTimeout(previous.timer)
+    this.tap=undefined
+    if(previous && Math.hypot(x-previous.x,y-previous.y)<18){
+      this.pick(x,y,true)
+      return
+    }
+    this.tap={x,y,timer:window.setTimeout(()=>{
+      this.tap=undefined
+      this.pick(x,y)
+    },320)}
+  }
+
+  private travelling=false
+  private zoom(value:number){
+    if(this.walkCamera.zoom===value)return
+    this.walkCamera.zoom=value
+    this.walkCamera.updateProjectionMatrix()
+  }
+
+  viewRubbing(){
+    if(!this.sailing)this.travelTo(new T.Vector3(14.519,1.14,-5.007),'stele_rubbing_01')
+  }
+
+  private travelTo(target:T.Vector3,id?:string){
+    const rubbing=id==='stele_rubbing_01'
+    const {x,y,z}=target
+    const floor=this.footing.height(x,-z)
+    const object=rubbing||floor===null||y-floor>.25
+    const from=this.camera.position.clone().sub(target)
+    from.y=0
+    from.normalize()
+    const item=this.items.get(id??'')
+    const room=this.locations.rooms[item?.room_id??'']
+    const boudoir=item?.room_id==='rear_center_boudoir_01'
+    const bed=boudoir && /^(canopy_bed|quilt|pillow|mattress)_/.test(id??'')
+    // Prefer the open aisle beside the stools. Only reachable cells are scored.
+    const aisle=bed?[6.44,12.4]:id==='incense_burner_04'?[5.03,12.64]:id==='incense_burner_05'?[8.5,13.8]:null
+    const inside=room?.zones.find(([a,b])=>x>=a[0]&&x<=b[0]&&-z>=a[1]&&-z<=b[1])
+    this.cancelAnimation()
+    this.onTravel()
+    this.clearInput()
+    const start:Vec=[this.player.x,-this.player.z,this.player.y]
+    const path=this.footing.route(start,[x,-z,y],([px,py,h])=>{
+      if(rubbing)return Math.hypot(px-14.26,py-5.007)+Math.abs(h-.381)*5
+      if(aisle)return Math.hypot(px-aisle[0],py-aisle[1])+Math.abs(h-.451)*5
+      const dx=px-x,dz=-py-z,d=Math.hypot(dx,dz)
+      if(!object)return d+Math.abs(h-y)*2
+      if(d<(boudoir ? .85 : 1.25)||d>4)return Infinity
+      const outside=inside&&(px<inside[0][0]||px>inside[1][0]||py<inside[0][1]||py>inside[1][1])
+      return Math.abs(d-(boudoir?1.1:1.9))+.82*(1-(dx*from.x+dz*from.z)/d)+(outside?5:0)
+    })
+    if(!path.length)return
+    // The rubbing faces a narrow aisle. Centre the lens on the actual
+    // paper rather than the nearest grid cell, keeping the camera level.
+    if(rubbing){
+      const end=path[path.length-1]
+      const h=this.footing.height(14.23,5.007,end[2])
+      const gap=Math.hypot(end[0]-14.23,end[1]-5.007)
+      if(h!==null && gap>.001 && gap<.06)path.push([14.23,5.007,h])
+    }
+    const last=path[path.length-1]
+    const yaw=this.yaw
+    const angle=bed?Math.atan2(6.45-last[0],14.367-last[1]):object?Math.atan2(x-last[0],-z-last[1]):yaw
+    const turn=Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))
+    const endEye=rubbing?y-last[2]-.04:object?T.MathUtils.clamp(y-last[2]+.29,1.06,EYE_HEIGHT):EYE_HEIGHT
+    const eye=bed?EYE_HEIGHT:boudoir&&object?Math.max(1.3,endEye):endEye
+    const distance=Math.max(.5,Math.hypot(x-last[0],-z-last[1]))
+    const framing=bed ? .13 : boudoir&&object ? T.MathUtils.clamp((eye+last[2]-y)/(2*distance*Math.tan(this.walkCamera.fov*Math.PI/360)),0,.46) : 0
+    this.followPath(path,turn,eye,rubbing,{pitch:0,framing})
+  }
+
+  private followPath(path:Vec[],turn:number,endEye:number,rubbing:boolean,arrival?:{pitch:number;framing?:number;done?:()=>void}){
+    const initialFrame=this.framing
+    const yaw=this.yaw,pitch=this.pitch,eye=this.eyeHeight,zoom=this.walkCamera.zoom
+    const lengths=[0]
+    for(let i=1;i<path.length;i++)lengths.push(lengths[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]))
+    const total=lengths[lengths.length-1]
+    const duration=this.sailing?550+total*370:arrival?.done?940+total*120:650+total*108
+    let elapsed=0,previous=performance.now(),segment=1
+    this.travelling=true
+    this.animation=(time,cancelled)=>{
+      if(cancelled){this.travelling=false;return false}
+      elapsed+=T.MathUtils.clamp(time-previous,0,65)
+      previous=time
+      const t=Math.min(1,elapsed/duration),ease=t*t*(3-2*t)
+      const distance=total*ease
+      // Visit each bend even when a slow frame spans multiple segments.
+      while(segment<path.length){
+        const a=path[segment-1],b=path[segment]
+        const u=Math.min(1,(distance-lengths[segment-1])/(lengths[segment]-lengths[segment-1]))
+        const dx=T.MathUtils.lerp(a[0],b[0],u)-this.player.x
+        const dz=-T.MathUtils.lerp(a[1],b[1],u)-this.player.z
+        const steps=Math.ceil(Math.hypot(dx,dz)/.035)
+        for(let i=0;i<steps;i++)if(!this.tryStep(dx/steps,dz/steps)){
+          this.travelling=false
+          if(this.sailing)this.onSailBlocked()
+          this.syncEye();this.updateRoom();this.onPosition()
+          return false
+        }
+        if(u<1)break
+        segment++
+      }
+      const rotation=arrival?.done&&!this.sailing?T.MathUtils.smoothstep(t,.28,1):ease
+      this.yaw=yaw+turn*rotation
+      this.pitch=T.MathUtils.lerp(pitch,arrival?.pitch??0,rotation)
+      if(initialFrame||arrival?.framing)this.setFraming(T.MathUtils.lerp(initialFrame,arrival?.framing??0,rotation))
+      const settle=T.MathUtils.smoothstep(t,.52,1)
+      this.eyeHeight=T.MathUtils.lerp(eye,endEye,settle)
+      const readingZoom=Math.min(.29,.52*this.walkCamera.aspect)
+      this.zoom(T.MathUtils.lerp(zoom,rubbing ? readingZoom : 1,settle))
+      this.syncEye()
+      this.updateRoom()
+      if(t===1){this.travelling=false;this.onPosition();arrival?.done?.()}
+      return t<1
+    }
+    this.invalidate()
+  }
+
+  private pick(x:number,y:number,travel=false) {
     if(this.graphicsLost)return
     const bounds=this.renderer.domElement.getBoundingClientRect()
     this.cursor.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height)
     this.camera.updateMatrixWorld(true)
     this.ray.setFromCamera(this.cursor,this.camera)
+    if(travel){
+      const hit=this.ray.intersectObjects([...this.destinations,...this.props.pickMeshes],false)[0]
+      if(!hit)return
+      const id=this.ownerOf(hit.object)
+      if(this.sailing){
+        if(id==='pond_01')return this.sailTo(hit.point,false)
+        if(!id||this.items.get(id)?.action!=='collect_lotus')return this.onSailBlocked()
+        const target=this.nodes.get(id)?.[0]?.getWorldPosition(new T.Vector3())??hit.point
+        return this.sailTo(target,true)
+      }
+      if(id==='stele_rubbing_01')return this.viewRubbing()
+      return this.travelTo(hit.point,id)
+    }
     if(this.observatory.active){
       if(this.ray.intersectObject(this.observatory.book,true).length)return this.onBook()
       if((this.nodes.get('overlook_song_table_01')??[]).some(o=>this.ray.intersectObject(o,true).length))return this.onTable()
@@ -567,6 +868,8 @@ export class Garden {
   }
 
   clearInput() {
+    if(this.travelling||this.approachCamera)this.cancelAnimation()
+    if(this.tap){clearTimeout(this.tap.timer);this.tap=undefined}
     this.keys.clear()
     this.stickX=this.stickY=0
     this.pointer=null
@@ -579,6 +882,78 @@ export class Garden {
     this.invalidate()
   }
 
+  private arrive(id:string){
+    const view=arrivals[id],room=this.locations.rooms[id]
+    if(!view)return this.placePlayer(room?.spawn??room?.focus??this.locations.spawn,room?.focus)
+    if(!this.placePlayer(view[0]))return false
+    if(id==='front_center_wine_tea_room_01')this.eyeHeight=1.3
+    this.setAim(view[1])
+    return true
+  }
+
+  enterLandmark(id:string,anchor:T.Vector3,done:()=>void){
+    const [destination,aim]=arrivals[id]
+    const start=this.footing.nearest(entrances[id])
+    const end=this.footing.nearest(destination)
+    if(!start||!end)return false
+    const path=this.footing.route(start,end,p=>Math.hypot(p[0]-end[0],p[1]-end[1],p[2]-end[2]))
+    const last=path[path.length-1]
+    if(!last||Math.hypot(last[0]-end[0],last[1]-end[1])>.15)return false
+    this.clearInput()
+    this.cancelAnimation()
+    this.slide=null
+    this.controls.enabled=false
+    const camera=this.orbitCamera.clone()
+    this.approachCamera=camera
+    const initial=camera.quaternion.clone()
+    camera.lookAt(anchor)
+    const facing=camera.quaternion.clone()
+    const zoom=Math.max(1,Math.min(3.5,camera.position.distanceTo(anchor)/16))
+    let elapsed=0,previous=performance.now()
+    this.animation=(time,cancelled)=>{
+      if(cancelled){
+        this.approachCamera=undefined
+        this.controls.enabled=true
+        this.invalidate()
+        return false
+      }
+      elapsed+=T.MathUtils.clamp(time-previous,0,70)
+      previous=time
+      const t=T.MathUtils.smoothstep(elapsed,0,720)
+      camera.quaternion.slerpQuaternions(initial,facing,t)
+      camera.zoom=T.MathUtils.lerp(1,zoom,t)
+      camera.updateProjectionMatrix()
+      if(t<1)return true
+
+      // Dissolve the last full-resolution exterior frame into the doorway
+      // instead of interpolating a camera through the roof.
+      queueMicrotask(()=>{
+        if(this.approachCamera!==camera)return
+        const surface=this.renderer.domElement
+        const overlay=document.createElement('canvas')
+        overlay.width=surface.width
+        overlay.height=surface.height
+        overlay.style.cssText='position:absolute;inset:0;pointer-events:none'
+        overlay.getContext('2d')?.drawImage(surface,0,0)
+        this.stage.append(overlay)
+        this.approachCamera=undefined
+        this.onTravel()
+        this.placePlayer(start,path[1]??aim)
+        this.updateRoom()
+        const dx=aim[0]-last[0],dy=aim[1]-last[1]
+        const angle=Math.atan2(dx,dy)-this.yaw
+        const eye=id==='front_center_wine_tea_room_01'?1.3:EYE_HEIGHT
+        const pitch=Math.atan2(aim[2]-last[2]-eye,Math.hypot(dx,dy))
+        this.followPath(path,Math.atan2(Math.sin(angle),Math.cos(angle)),eye,false,{pitch,done})
+        overlay.animate([{opacity:1},{opacity:0}],{duration:430,easing:'ease-in-out'})
+          .finished.finally(()=>overlay.remove())
+      })
+      return false
+    }
+    this.invalidate()
+    return true
+  }
+
   setMode(walk:boolean) {
     const modeChanged=walk!==this.walking
     this.clearInput()
@@ -589,8 +964,7 @@ export class Garden {
     this.syncDeck()
     this.controls.enabled=!walk
     if(walk){
-      const room=this.locations.rooms[this.currentRoom]
-      if(modeChanged) this.placePlayer(room?.spawn ?? room?.focus ?? this.locations.spawn,room?.focus)
+      if(modeChanged)this.arrive(this.currentRoom)
     } else {
       this.slide={position:startView.clone(),target:startTarget.clone()}
     }
@@ -609,7 +983,7 @@ export class Garden {
       return
     }
     if(this.walking){
-      if(this.placePlayer(room.spawn??room.focus,room.focus))this.setRoom(id)
+      if(this.arrive(id))this.setRoom(id)
       this.stage.focus({preventScroll:true})
       return
     }
@@ -620,6 +994,7 @@ export class Garden {
   }
 
   reset() {
+    this.swingGate(0)
     this.cancelAnimation()
     this.stopBoat()
     this.setRoom('')
@@ -638,6 +1013,8 @@ export class Garden {
   }
 
   private placePlayer(focus:Vec, target?:Vec) {
+    this.setFraming(0)
+    this.zoom(1)
     const floor=this.footing.nearest(focus)
     if(!floor)return false
     this.slide=null
@@ -661,6 +1038,7 @@ export class Garden {
 
   setAim(target:Vec) {
     if(!this.walking)return
+    this.setFraming(0)
     this.syncEye()
     const delta=point(target).sub(this.walkCamera.position)
     this.yaw=Math.atan2(delta.x,-delta.z)
@@ -702,10 +1080,24 @@ export class Garden {
     return this.boatCollision.clear(x,z,(px,pz)=>this.footing.water(px,-pz))
   }
 
+  private sailTo(target:T.Vector3,lotus:boolean){
+    this.clearInput()
+    const start=new T.Vector2(this.player.x,this.player.z)
+    const goal=new T.Vector2(target.x,target.z)
+    const route=this.boatCollision.route(start,goal,lotus,(x,z)=>this.canSail(x,z))
+    if(!route.length)return this.onSailBlocked()
+    const last=route[route.length-1]
+    const angle=Math.atan2(goal.x-last.x,last.y-goal.y)-this.yaw
+    const turn=lotus?Math.atan2(Math.sin(angle),Math.cos(angle)):0
+    const path=route.map<Vec>(p=>[p.x,-p.y,this.player.y])
+    this.followPath(path,turn,this.eyeHeight,false,{pitch:lotus?0:this.pitch,framing:lotus ? .22 : this.framing})
+  }
+
   board() {
     const boat=this.nodes.get('boat_01')?.[0]
     if(!boat || this.sailing)return
     this.cancelAnimation()
+    this.setFraming(0)
     this.clearInput()
     this.slide=null
     this.boatReturn=this.walking?[this.player.x,-this.player.z,this.player.y]:this.locations.spawn
@@ -744,7 +1136,7 @@ export class Garden {
     return Math.hypot(this.player.x-x,this.player.z+y)<4.6 || this.player.distanceTo(this.berth)<2
   }
 
-  get rocking(){return this.sailing && !!this.animation}
+  get rocking(){return this.sailing && !!this.animation && !this.travelling}
   rockBoat(reset:boolean){
     this.cancelAnimation()
     this.clearInput()
@@ -774,6 +1166,7 @@ export class Garden {
     if(!this.sailing)return
     this.cancelAnimation()
     this.sailing=false
+    this.setFraming(0)
     for(const [node,start] of this.boatStart){
       node.position.copy(start)
       node.updateWorldMatrix(true,true)
@@ -792,7 +1185,7 @@ export class Garden {
     const node=this.nodes.get(id)?.[0]
     if(!node || !this.sailing)return false
     const p=node.getWorldPosition(new T.Vector3())
-    return Math.hypot(p.x-this.player.x,p.z-this.player.z)<2.65
+    return Math.hypot(p.x-this.player.x,p.z-this.player.z)<lotusReach
   }
 
   private cancelAnimation() {
@@ -876,6 +1269,7 @@ export class Garden {
   }
 
   private move(dt:number) {
+    if(this.travelling && (this.keys.size||this.stickX||this.stickY))this.cancelAnimation()
     if(!this.walking || this.graphicsLost || document.querySelector('dialog[open]') || this.animation && this.eyeHeight<EYE_HEIGHT)return false
     const held=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b))
     const forward=T.MathUtils.clamp(held('w','arrowup')-held('s','arrowdown')+this.stickY,-1,1)
@@ -907,6 +1301,11 @@ export class Garden {
       if(sz && this.tryStep(0,sz))moved=true
     }
     if(moved || turn){
+      if(!this.sailing){
+        this.zoom(T.MathUtils.damp(this.walkCamera.zoom,1,12,dt))
+        this.eyeHeight=T.MathUtils.damp(this.eyeHeight,EYE_HEIGHT,9,dt)
+        if(this.framing)this.setFraming(this.framing<.001?0:T.MathUtils.damp(this.framing,0,9,dt))
+      }
       this.syncEye()
       this.updateRoom()
       this.onPosition()
@@ -939,6 +1338,7 @@ export class Garden {
     const start=performance.now()
     try {
       this.renderer.render(this.scene,this.camera)
+      if(!this.walking&&!this.approachCamera)this.onOverview()
     } catch(error) {
       this.graphicsLost=true
       this.onGraphics(error instanceof Error ? '图形绘制中止。'+error.message : '图形绘制中止。')

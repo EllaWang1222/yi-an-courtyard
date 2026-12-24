@@ -4,6 +4,7 @@ import robeUrl from './robe.svg?inline'
 import { tasks, targets } from './observatory'
 import './style.css'
 import { Garden } from './garden'
+import { Vector3 } from 'three'
 import { Progress, readData } from './data'
 import { loadLocalPayload } from './payload'
 import { flowerSpecies } from './flower-props'
@@ -61,6 +62,17 @@ function dismiss() {
 }
 el('close').addEventListener('click',dismiss)
 
+const enter=el<HTMLButtonElement>('enter')
+const cover=el('cover')
+el('loading').hidden=true
+enter.disabled=false
+const entryRequested=new Promise<void>(resolve=>{
+  enter.addEventListener('click',()=>{
+    cover.classList.add('requested')
+    resolve()
+  },{once:true})
+})
+
 async function start() {
   await loadLocalPayload()
   const [manifest,poetry,locations] = await Promise.all([
@@ -69,6 +81,51 @@ async function start() {
     readData<Locations>('rooms'),
   ])
   const garden = new Garden(stage,locations,manifest.items)
+  const experience=el('experience')
+  const enterYard=button('入庭',async()=>{
+    enterYard.hidden=true
+    signs.hidden=true
+    stage.inert=true
+    await garden.approachGate()
+    walking=true
+    updateMode()
+    gateButton.hidden=false
+    gateButton.focus()
+  })
+  enterYard.id='enter-yard'
+  const gateButton=button('点击大门，推门入庭',async()=>{
+    gateButton.hidden=true
+    await garden.openGate()
+    experience.classList.remove('arrival')
+    stage.inert=false
+    signs.inert=false
+    dialogGroup=''
+    open('欢迎来到易安庭院。')
+    body.append(
+      paragraph('亭台楼阁错落其间，花木器物各有其意，亦藏着词人的生活痕迹与文学记忆。'),
+      paragraph('庭院之中，散落着李清照《漱玉词》中的词作。请漫步园中，探访各处景致，寻觅隐藏的文物与意象，收集散落的词作，逐步补全《漱玉词》，在景物与文字之间，走近李清照的文学世界。'),
+      paragraph('且随步而行，开启这场寻词访园之旅。'),
+      button('开始游览',dismiss)
+    )
+    panel.addEventListener('close',renderCounters,{once:true})
+  })
+  gateButton.id='open-gate'
+  experience.addEventListener('click',e=>{
+    if(!gateButton.hidden && garden.hitsGate(e.clientX,e.clientY))gateButton.click()
+  })
+  const flowers=document.createElement('aside')
+  flowers.id='flower-progress'
+  flowers.setAttribute('aria-live','polite')
+  flowers.hidden=enterYard.hidden=gateButton.hidden=true
+  experience.append(enterYard,gateButton,flowers)
+  function beginVisit(){
+    experience.classList.add('arrival')
+    stage.inert=false
+    signs.inert=true
+    enterYard.hidden=false
+    setWalk(false)
+    garden.previewYard()
+  }
   const guide=el('target-guide')
   let guideFrame=0
   let resumeDeck=false
@@ -148,13 +205,58 @@ async function start() {
   const swingButton = button('坐上秋千',()=>{ const s=lookup.get('swing_01'); if(s) garden.select(s) })
 
   for (const room of Object.values(locations.rooms)) selector.add(new Option(room.display_name_zh,room.room_id))
-  selector.addEventListener('change',()=>{
-    const room=selector.value
+  selector.addEventListener('change',()=>goToRoom(selector.value))
+  function goToRoom(room:string){
+    resumeDeck=false
     if(room && !walking)setWalk(true)
     visitRoom(room)
+    offerRoomGame(room)
+  }
+  function offerRoomGame(room:string){
     const game=manifest.games.find(g=>g.room_id===room) ?? (room==='corridor_01'?games.get('flower_collection'):undefined)
     if(game && !progress.done(game))promptGame(game)
+  }
+  garden.onSailBlocked=()=>message('此处无法靠近，请双击开阔水面或荷莲。')
+  garden.onTravel=()=>{
+    resumeDeck=false
+    if(!walking)setWalk(true)
+    hideOffer()
+    releaseStick()
+  }
+  const signs=document.createElement('div')
+  signs.className='room-signs'
+  stage.after(signs)
+  const landmarks=Object.values(locations.rooms).map(room=>{
+    const [x,y,z]=room.focus
+    const height=room.room_id==='waterside_bridge_01'?1:4.2
+    const anchor=new Vector3(x,z+height,-y)
+    const sign=button(room.display_name_zh,()=>{
+      if(garden.enterLandmark(room.room_id,anchor,()=>offerRoomGame(room.room_id))){
+        signs.hidden=true
+        stage.focus({preventScroll:true})
+      }else message('暂时无法找到入口，请从庭院导览进入。')
+    },'room-sign')
+    signs.append(sign)
+    return {sign,anchor}
   })
+  garden.onOverview=()=>{
+    signs.hidden=false
+    const reserved=enterYard.hidden?[]:[el('experience').querySelector('.brand')!,enterYard].map(e=>e.getBoundingClientRect())
+    const occupied:{x:number;y:number;half:number}[]=[]
+    for(const {sign,anchor} of landmarks){
+      const p=anchor.clone().project(garden.orbitCamera)
+      const x=(1+p.x)*innerWidth/2,top=(1-p.y)*innerHeight/2
+      const half=14+(sign.textContent?.length??0)*8
+      const y=[top,top+36,top-36,top+72,top-72].find(candidate=>candidate>=22&&candidate<innerHeight-24&&
+        !reserved.some(r=>x+half>r.left&&x-half<r.right&&candidate+20>r.top&&candidate-20<r.bottom)&&
+        !occupied.some(b=>Math.abs(x-b.x)<half+b.half&&Math.abs(candidate-b.y)<36))
+      sign.hidden=Math.abs(p.z)>1||Math.abs(p.y)>1||x<half||x>innerWidth-half||y===undefined
+      if(sign.hidden||y===undefined)continue
+      occupied.push({x,y,half})
+      sign.style.left=x+'px'
+      sign.style.top=y+'px'
+    }
+  }
   const toggle=el('guide-toggle')
   toggle.addEventListener('click',()=>{
     const content=el('guide-body')
@@ -188,9 +290,9 @@ async function start() {
     selector.value=''
     setTime(false)
     garden.reset()
-    updateMode()
+    beginVisit()
     renderGuide()
-    message('已清空进度，回到游览起点')
+    el('toast').hidden=true
   })
   el('restart-dialog').addEventListener('click',()=>{
     const game=games.get(dialogGroup)
@@ -254,6 +356,8 @@ async function start() {
     refreshNearby()
   }
   function updateMode() {
+    el('experience').classList.toggle('sailing',boatActive)
+    signs.hidden=walking
     el('walk').setAttribute('aria-pressed',String(walking))
     el('orbit').setAttribute('aria-pressed',String(!walking))
     joystick.hidden=!walking
@@ -261,6 +365,9 @@ async function start() {
     if(observing)return
     hint.textContent = boatActive ? 'WASD 或摇杆驾舟 · 点击近处荷莲采集' :
       walking ? 'WASD 或摇杆行走 · 拖动转向' : '拖动旋转 · 滚轮缩放 · 点击物品'
+    const tip=document.createElement('small')
+    tip.textContent=boatActive?'双击水面或荷莲，自动驶近':'双击场景或物品，自动走到附近'
+    hint.append(tip)
   }
   function renderGuide() {
     renderCounters()
@@ -282,7 +389,7 @@ async function start() {
       const cards = document.createElement('div')
       cards.className = 'cards'
       for (const item of roomItems) {
-        if (seen.has(item.interaction_group_id)) continue
+        if (item.interaction_group_id==='stone_seals_poem_card'||seen.has(item.interaction_group_id)) continue
         cards.append(button(item.display_name_zh,()=>garden.select(item)))
         seen.add(item.interaction_group_id)
       }
@@ -370,6 +477,7 @@ async function start() {
     if(earned)body.prepend(paragraph('完成任务，获得 1 次提示','reward'))
   }
   garden.onRoom = room => {
+    experience.classList.toggle('at-table',room==='front_center_wine_tea_room_01')
     currentRoom = room
     selector.value = room
     if (room!=='observation_deck_01') {
@@ -377,19 +485,27 @@ async function start() {
       updateMode()
     }
     renderGuide()
+    if(room==='rear_right_music_collection_room_01' && walking)
+      message('琴声有韵，金石有情。点击屋内的乐器与藏品，寻觅散落的词句。')
     if (room==='observation_deck_01' && walking) {
       const game = games.get('landscape_observation_game')!
       if (!progress.done(game)) message('已到观景台。打开「望月寻景」开始观察。')
     }
   }
   garden.onSelect = (item,material,height,partId) => {
+    if(item.interaction_group_id==='stone_seals_poem_card')return
     if(/^quilt_|^mattress_|^pillow_/.test(item.asset_id))item=lookup.get('canopy_bed_01')!
     if(item.asset_id.startsWith('bronze_ding_') || item.asset_id==='stele_rubbing_01'){
       dialogGroup=''
       const bonus=progress.stage('jinshi',{read:false})
       open(item.display_name_zh)
+      if(item.asset_id==='stele_rubbing_01'){
+        panel.addEventListener('close',()=>{
+          if(!panel.open&&currentRoom===item.room_id)garden.viewRubbing()
+        },{once:true})
+      }
       portrait(item)
-      body.append(paragraph((bonus.read?'彩蛋 · ':'解锁彩蛋 · ')+'《金石录后记》','reward'),
+      body.append(paragraph((bonus.read?'彩蛋 · ':'解锁彩蛋 · ')+'《金石录后序》','reward'),
         paragraph('李清照与赵明诚皆酷爱金石书画，婚后常共同搜访古籍、碑刻、书画与青铜彝器，并一同校勘题签、鉴赏考订。赵明诚编纂《金石录》，系统整理历代金石碑铭，二人也因此留下了一段以文物为伴、以考据为乐的雅事。'),
         paragraph('得书画彝鼎，亦摩玩舒卷，指摘疵病，夜尽一烛为率。——《金石录后序》（李清照）','quoted'))
       bonus.read=true;progress.update();return
@@ -505,7 +621,7 @@ async function start() {
       finaleTimer=0
       return
     }
-    if(!el('cover').hidden || finaleTimer || progress.hasStage('finale'))return
+    if(experience.classList.contains('arrival') || !el('cover').hidden || finaleTimer || progress.hasStage('finale'))return
     // Let the last correct-answer animation finish. Keep its result card underneath.
     finaleTimer=window.setTimeout(()=>{
       finaleTimer=0
@@ -589,10 +705,6 @@ async function start() {
       return
     }
     visitRoom(game.room_id)
-    if(game===deckGame&&!progress.done(game)){garden.deckView();deckTools()}
-    if(game.game_id==='wine_tea_game')garden.face('wine_table_01')
-    if(game.game_id==='study_poem_puzzle')garden.face('study_desk_01')
-    if(game.game_id==='lotus_boat_game')garden.face('boat_01')
     if(progress.done(game))showGame(game)
     else {
       postponed.delete(game.game_id)
@@ -605,7 +717,7 @@ async function start() {
     if(postponed.has(game.game_id))return
     const board=game.game_id==='lotus_boat_game'
     offer(game.game_id,board?'登舟':game.title,
-      board?'登上小舟，采集荷花、荷叶和莲蓬。':'',[
+      board?'登上小舟，采集荷花、荷叶和莲蓬。':game.game_id==='wine_tea_game'?'可先点击桌上的杯子，辨认酒杯与茶杯。':'',[
         {label:board?'登舟':'开始',action:()=>{
           hideOffer()
           if(board)startBoat(game)
@@ -619,6 +731,7 @@ async function start() {
     ['wine_tea_game','wine_table_01'],['study_poem_puzzle','study_desk_01'],
   ] as const
   function refreshNearby() {
+    renderFlowers()
     deckTools()
     if(panel.open || garden.rocking){hideOffer();return}
     if(!walking){hideOffer();return}
@@ -668,7 +781,7 @@ async function start() {
     }
     for(const [key,id] of tableQuests){
       const game=games.get(key)!
-      if(currentRoom===game.room_id && garden.distanceTo(id)<1.65 && !progress.done(game) && !postponed.has(key)){
+      if(currentRoom===game.room_id && garden.distanceTo(id)<(key==='wine_tea_game'?2.35:1.65) && !progress.done(game) && !postponed.has(key)){
         promptGame(game)
         return
       }
@@ -705,7 +818,7 @@ async function start() {
       const clues=state.held?[
         '“枕簟”指枕头与凉席。往屋子中央的床榻走，点击架子床。',
         '“瑞脑”是香料，“金兽”是兽形香炉。靠近书案上的香炉查看。',
-        '“梳头”点出晨起理妆。在闺阁里寻找摆着镜子和梳子的妆台。',
+        '“香冷”与“梳头”皆是线索。试着找找妆台上的香盒或梳子。',
         '“宝奁”是盛放妆具的匣子。在铜镜旁找带提梁和抽屉的镜匣。'
       ]:[
         '往床榻左边的书案走，靠近案上的香炉查看。',
@@ -746,6 +859,14 @@ async function start() {
     if(currentRoom!==game.room_id || garden.distanceTo(item.asset_id)>1.42)return message('请走近这件物品')
     const table=item.asset_id==='dressing_table_01'
     const state=paperState(game)
+    const matches=(row:number)=>{
+      const clue=boudoirCases.find(q=>q.row===row)
+      if(!clue)return false
+      if(clue.label!=='梳妆镜台')return item.imagery_tags.includes(clue.label)
+      if(table)return true
+      if(row===39)return item.asset_id.startsWith('comb_')||item.display_name_zh==='香盒'
+      return row===40 && item.display_name_zh==='梳妆镜匣'
+    }
     if(table && (!boudoirActive || !state.held)){
       if(boudoirActive && !state.matched.includes(73)){
         progress.unlock(item.verse_ids,game.interaction_group_id)
@@ -758,21 +879,17 @@ async function start() {
       return
     }
     if(!boudoirActive){
-      itemCard(item,paperState(game).matched.some(row=>item.imagery_tags.includes(boudoirCases.find(c=>c.row===row)!.label)))
+      itemCard(item,state.matched.some(matches))
       body.append(button('开始寻物',()=>boudoir(game)))
       return
     }
     if(!state.held){
       if(item!==bed||!state.matched.includes(2))takePaper(game,item.asset_id)
-      if(!state.held)itemCard(item,state.matched.some(row=>item.imagery_tags.includes(boudoirCases.find(c=>c.row===row)!.label)))
+      if(!state.held)itemCard(item,state.matched.some(matches))
       return
     }
     const clue=boudoirCases.find(q=>q.row===state.held)
-    const tags=item.imagery_tags
-    const fits=clue && (clue.label==='梳妆镜台'
-      ? (table || item.asset_id.startsWith('comb_') && clue.row===39 || item.display_name_zh==='梳妆镜匣' && clue.row===40)
-      : tags.includes(clue.label))
-    if(!clue || !fits){
+    if(!clue || !matches(clue.row)){
       itemCard(item,false)
       body.prepend(paragraph('这张词笺描写的是另一件物品','study-clue'))
       body.append(button('继续寻找',dismiss))
@@ -805,7 +922,7 @@ async function start() {
 
   function study(game: Game) {
     dialogGroup=game.game_id
-    const state=progress.stage(game.interaction_group_id,{index:0,phase:'title',chosen:[] as string[],penaltyUntil:0,hints:[] as string[]})
+    const state=progress.stage(game.interaction_group_id,{index:0,phase:'title',chosen:[] as string[],order:[] as string[],penaltyUntil:0,hints:[] as string[]})
     state.hints??=[]
     if (state.chosen.some(id=>typeof id !== 'string')) state.chosen=[]
     const possible=(game.question_verse_ids??game.unlock_verse_ids).map(id=>verses.get(id)!).sort((a,b)=>a.source_row_id-b.source_row_id)
@@ -858,7 +975,20 @@ async function start() {
       body.append(paragraph('《'+question.poem_title+'》','quoted'))
       body.append(paragraph('依整首词的原序选取残笺','muted'))
       for (const id of state.chosen) body.append(paragraph(verses.get(id)!.original_text))
-      for (const line of lines.slice().reverse()) {
+      const ids=lines.map(line=>line.verse_id)
+      if(state.order?.length!==ids.length||!ids.every(id=>state.order.includes(id))){
+        const order=ids.slice()
+        for(let i=order.length-1;i>0;i--){
+          const j=Math.floor(Math.random()*(i+1))
+          ;[order[i],order[j]]=[order[j],order[i]]
+        }
+        if(order.length>2 && (order.every((id,i)=>id===ids[i])||order.every((id,i)=>id===ids[ids.length-1-i])))
+          order.push(order.shift()!)
+        state.order=order
+        progress.update()
+      }
+      for (const id of state.order) {
+        const line=verses.get(id)!
         if (state.chosen.includes(line.verse_id))continue
         body.append(button(line.original_text,()=>{
           if(wait())return
@@ -950,6 +1080,19 @@ async function start() {
     return state
   }
   const vaseByFlower=new Map(manifest.items.filter(item=>item.action==='place_flower' && item.flower_species).map(item=>[item.flower_species as Species,item.asset_id]))
+  function renderFlowers(){
+    flowers.hidden=!walking || boatActive || observing || !progress.hasStage('flower_started') ||
+      progress.done(games.get('flower_collection')!) || !!currentRoom && !['rear_left_gazebo_01','corridor_01'].includes(currentRoom)
+    if(flowers.hidden)return
+    const state=petals()
+    const summary=flowerSpecies.map(k=>k+' · '+(state.placed.includes(k)?'已入瓶':state.held.includes(k)?'已拾取':state.drops[k]?'待拾取':'待采集'))
+    const key=summary.join('/')
+    if(flowers.dataset.key===key)return
+    flowers.dataset.key=key
+    const title=document.createElement('strong')
+    title.textContent='采花插瓶　已采 '+(state.held.length+state.placed.length)+' / '+flowerSpecies.length+' 种'
+    flowers.replaceChildren(title,...summary.map(s=>paragraph(s)))
+  }
   function restoreFlowers() {
     const state=petals()
     for(const kind of flowerSpecies){
@@ -979,6 +1122,7 @@ async function start() {
   function flowerGame(game:Game,item?:Item) {
     dialogGroup=game.game_id
     progress.stage('flower_started',true)
+    renderFlowers()
     progress.update()
     const state=petals()
     const species=item?.flower_species as Species|undefined
@@ -1016,15 +1160,20 @@ async function start() {
         progress.update()
         const done=flowerSpecies.every(kind=>state.placed.includes(kind))
         if(done){progress.finish(game);renderGuide()}
+        renderFlowers()
         flowerCard(species)
         if(done)body.prepend(paragraph('插花完成，获得 1 次提示','reward'),button('查看插花场景词集',()=>showGame(game)))
         return
       }
     }
     open(game.title)
+    if(currentRoom==='rear_left_gazebo_01')body.append(paragraph('从凉亭向前走，沿石径进入庭院。','reward'))
     body.append(paragraph('点击花木摇落花枝，走近拾取，再到听雨长廊插入对应的花瓶。'))
     for(const kind of flowerSpecies)body.append(paragraph(`${kind}　${state.placed.includes(kind)?'已入瓶':state.held.includes(kind)?'已拾取':state.drops[kind]?'待拾取':'待采集'}`))
-    body.append(button('前往听雨长廊',()=>{dismiss();visitRoom('corridor_01')}),button('继续采花',dismiss))
+    body.append(button('前往听雨长廊',()=>{dismiss();visitRoom('corridor_01')}),button('继续采花',()=>{
+      dismiss()
+      if(currentRoom==='rear_left_gazebo_01')message('向前走，沿石径进入庭院采花。')
+    }))
   }
 
   type Lotus=typeof lotusKinds[number]
@@ -1273,6 +1422,7 @@ async function start() {
   }
   function observe(game:Game){
     if(!env.active)return enterGame(game)
+    if(!observing)garden.deckView()
     clearTimeout(messageTimer)
     el('toast').hidden=true
     dialogGroup=game.game_id
@@ -1324,21 +1474,14 @@ async function start() {
     else if(nearDesk())weatherPanel()
   })
 
-  const stats = await garden.load(ratio=>{
-    el<HTMLProgressElement>('progress').value = ratio
-    el('load-copy').textContent = ratio<1 ? `正在载入庭院 ${Math.floor(ratio*100)}%` : '正在展开庭院'
-  })
-  const enter=el<HTMLButtonElement>('enter')
-  const cover=el('cover')
-  enter.addEventListener('click',()=>{
+  const stats = await garden.load(()=>{})
+  entryRequested.then(()=>{
     el('experience').inert=false
-    setWalk(true)
+    beginVisit()
     cover.inert=true
     cover.classList.add('entering')
     window.setTimeout(()=>{cover.hidden=true;renderCounters()},1500)
-  },{once:true})
-  el('loading').hidden=true
-  enter.disabled=false
+  })
   restoreFlowers()
   stage.dataset.loaded='true'
   stage.dataset.nodes=String(stats.nodes)
@@ -1350,6 +1493,8 @@ async function start() {
 
 for(const id of ['retry-load','retry-graphics'])el(id).addEventListener('click',()=>location.reload())
 start().catch(error=>{
+  el('loading').hidden=false
+  enter.hidden=true
   el('load-copy').textContent = '庭院载入失败。'+String(error instanceof Error ? error.message : error)
   el('loading').setAttribute('role','alert')
   el('retry-load').hidden=false
