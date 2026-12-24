@@ -130,10 +130,23 @@ try{
   console.log('Collection after scroll',await progressState())
   // Keep Playwright's stability, enabled and pointer hit checks on slow CI renderers.
   await progress.click({timeout:clickTimeout})
-  const panel=page.locator('#panel')
-  await panel.waitFor({state:'visible'})
+  const panel=page.locator('#panel[open]')
+  await panel.locator('.poetry-book > summary').first().waitFor({state:'visible'})
   assert.match(await panel.innerText(),/待解锁/)
-  await page.locator('#close').click()
+  // Check the actual sticky header hit target independently of WebGL frame timing.
+  const close=panel.locator('#close')
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('#panel[open] #close')
+    if(!button||button.disabled)return false
+    const rect=button.getBoundingClientRect()
+    const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)
+    return button.contains(hit)
+  },undefined,{polling:100})
+  // Retain Playwright's normal stability checks with the same budget as opening.
+  console.log('Collection close before click',await close.boundingBox())
+  await close.click({timeout:clickTimeout})
+  await page.locator('#panel').waitFor({state:'hidden'})
+  assert.equal(await page.locator('#panel').evaluate(dialog=>dialog.open),false)
   await page.getByRole('button',{name:'望月寻景',exact:true}).click()
   await page.locator('#approach').getByRole('button',{name:'开始',exact:true}).click()
   await page.locator('#viewfinder').waitFor()
